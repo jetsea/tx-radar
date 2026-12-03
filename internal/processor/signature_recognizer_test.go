@@ -69,7 +69,7 @@ func TestIdentifyTxType_LiquidationNFTTransfer(t *testing.T) {
 }
 
 func TestIdentifyTxType_UnknownSelector(t *testing.T) {
-	tx := newTestTx(&common.Address{}, "unknownmethodID", 0, 0)
+	tx := newTestTx(&common.Address{}, "deadbeef", 0, 0)
 	if got := IdentifyTxType(tx); got != string(TxTypeUnknown) {
 		t.Fatalf("got %q, want %q", got, string(TxTypeUnknown))
 	}
