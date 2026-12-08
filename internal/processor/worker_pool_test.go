@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/jetsea/tx-radar/internal/config"
 	"github.com/jetsea/tx-radar/internal/models"
+	"github.com/jetsea/tx-radar/internal/relayer"
+	"github.com/jetsea/tx-radar/internal/storage"
 )
 
 // newWorkerPoolTx builds a minimal transaction a worker can process.
@@ -26,6 +29,28 @@ func stopDedup(d *Deduplicator) {
 	}
 }
 
+// newTestWorkerPool builds a WorkerPool backed by no-op relayer and storage
+// dependencies so the processor can be unit-tested without external services
+// (config files, PostgreSQL, InfluxDB). Cleanup is registered via t.Cleanup.
+func newTestWorkerPool(t *testing.T, ch <-chan *models.Transaction, dedup *Deduplicator, workers int) *WorkerPool {
+	t.Helper()
+
+	// An empty RelayerConfig disables every relayer, so Push is a no-op.
+	relayerMgr, err := relayer.NewManager(config.RelayerConfig{})
+	if err != nil {
+		t.Fatalf("create relayer manager: %v", err)
+	}
+	t.Cleanup(relayerMgr.Stop)
+
+	// Nil backends are safe: BatchWriter.Add only buffers, and Flush guards
+	// each backend with a nil check before writing.
+	batchWriter := storage.NewBatchWriter(nil, nil, config.BatchConfig{MaxSize: 1000})
+	t.Cleanup(batchWriter.Stop)
+
+	marker := NewMarker(NewGasStats(10))
+	return NewWorkerPool(ch, marker, dedup, relayerMgr, batchWriter, workers)
+}
+
 // TestWorkerPool_ProcessesAllTransactions verifies that every non-duplicate
 // transaction written to the channel gets processed with context below a timeout.
 func TestWorkerPool_ProcessesAllTransactions(t *testing.T) {
@@ -41,12 +66,10 @@ func TestWorkerPool_ProcessesAllTransactions(t *testing.T) {
 	}
 	close(ch)
 
-	gs := NewGasStats(10)
-	marker := NewMarker(gs)
 	dedup := NewMemoryDeduplicator(30 * time.Second)
 	defer stopDedup(dedup)
 
-	pool := NewWorkerPool(ch, marker, dedup, 2)
+	pool := newTestWorkerPool(t, ch, dedup, 2)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -67,12 +90,10 @@ func TestWorkerPool_ProcessesAllTransactions(t *testing.T) {
 // cancelled context and exit even while the channel stays open.
 func TestWorkerPool_CancelContext(t *testing.T) {
 	ch := make(chan *models.Transaction) // never closed on purpose
-	gs := NewGasStats(10)
-	marker := NewMarker(gs)
 	dedup := NewMemoryDeduplicator(30 * time.Second)
 	defer stopDedup(dedup)
 
-	pool := NewWorkerPool(ch, marker, dedup, 2)
+	pool := newTestWorkerPool(t, ch, dedup, 2)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	pool.Start(ctx)
@@ -109,9 +130,7 @@ func TestWorkerPool_Deduplication(t *testing.T) {
 	ch <- tx
 	close(ch)
 
-	gs := NewGasStats(10)
-	marker := NewMarker(gs)
-	pool := NewWorkerPool(ch, marker, dedup, 1)
+	pool := newTestWorkerPool(t, ch, dedup, 1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

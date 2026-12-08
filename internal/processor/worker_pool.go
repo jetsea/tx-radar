@@ -7,28 +7,34 @@ import (
 	"sync"
 
 	"github.com/jetsea/tx-radar/internal/models"
+	"github.com/jetsea/tx-radar/internal/relayer"
+	"github.com/jetsea/tx-radar/internal/storage"
 )
 
 // WorkerPool manages a pool of consumer workers
 type WorkerPool struct {
-	txChan  <-chan *models.Transaction
-	marker  *Marker
-	dedup   *Deduplicator
-	workers int
-	wg      sync.WaitGroup
+	txChan      <-chan *models.Transaction
+	marker      *Marker
+	dedup       *Deduplicator
+	workers     int
+	wg          sync.WaitGroup
+	batchWriter *storage.BatchWriter
+	relayer     *relayer.Manager
 }
 
 // NewWorkerPool creates a new worker pool
 // when workers <= 0, defaults to runtime.NumCPU() * 2
-func NewWorkerPool(txChan <-chan *models.Transaction, marker *Marker, dedup *Deduplicator, workers int) *WorkerPool {
+func NewWorkerPool(txChan <-chan *models.Transaction, marker *Marker, dedup *Deduplicator, relayer *relayer.Manager, batchWriter *storage.BatchWriter, workers int) *WorkerPool {
 	if workers <= 0 {
 		workers = runtime.NumCPU() * 2
 	}
 	return &WorkerPool{
-		txChan:  txChan,
-		marker:  marker,
-		dedup:   dedup,
-		workers: workers,
+		txChan:      txChan,
+		marker:      marker,
+		dedup:       dedup,
+		workers:     workers,
+		batchWriter: batchWriter,
+		relayer:     relayer,
 	}
 }
 
@@ -91,4 +97,9 @@ func (wp *WorkerPool) process(workerID int, tx *models.Transaction) {
 	case models.LevelLow:
 		// low-value transactions are not logged to avoid spam
 	}
+
+	wp.relayer.Push(context.Background(), tx)
+
+	wp.batchWriter.Add(tx)
+
 }
