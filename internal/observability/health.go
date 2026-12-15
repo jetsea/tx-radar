@@ -3,6 +3,7 @@ package observability
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 )
@@ -40,11 +41,9 @@ func (h *HealthChecker) Start(ctx context.Context, addr string) error {
 		server.Shutdown(context.Background())
 	}()
 
-	go func() {
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			// log the error
-		}
-	}()
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("⚠️ Health check server error: %v", err)
+	}
 
 	return nil
 }
