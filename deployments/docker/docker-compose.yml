@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: txradar-postgres
+    environment:
+      POSTGRES_USER: txradar
+      POSTGRES_PASSWORD: txradar_dev_pass
+      POSTGRES_DB: txradar
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Auto-run table creation script on first init (empty DB only)
+      - ../sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U txradar" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: txradar-influxdb
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: txradar
+      DOCKER_INFLUXDB_INIT_PASSWORD: txradar_dev_pass
+      DOCKER_INFLUXDB_INIT_ORG: txradar-org
+      DOCKER_INFLUXDB_INIT_BUCKET: mempool
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: dev-token-txradar
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdata:/var/lib/influxdb2
+
+volumes:
+  pgdata:
+  influxdata:
